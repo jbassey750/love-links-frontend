@@ -371,6 +371,9 @@ const ConversationsList = () => {
 
   // Handle selecting chat and marking as read
   const handleSelectChat = (chat) => {
+    void axios.patch(`/messages/chat/${chat.chatId}/read`).catch((error) => {
+      console.error("Failed to mark conversation as read:", error);
+    });
     setConversations((prev) =>
       prev.map((item) =>
         item.id === chat.id

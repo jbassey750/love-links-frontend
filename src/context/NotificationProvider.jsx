@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import axios from "../api/axios";
 import { NotificationContext } from "./NotificationContext";
+import { registerFcmDevice } from "../services/firebaseMessaging";
 
 const API_URL = (
   import.meta.env.VITE_API_URL || "http://localhost:5000/api"
@@ -28,6 +29,7 @@ const getMessageId = (message) =>
 
 export const NotificationProvider = ({ children }) => {
   const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadMessageCount, setUnreadMessageCount] = useState(0);
   const [notifications, setNotifications] = useState([]);
   const [latestNotification, setLatestNotification] = useState(null);
   const [latestMessage, setLatestMessage] = useState(null);
@@ -53,6 +55,14 @@ export const NotificationProvider = ({ children }) => {
   useEffect(() => {
     notificationsRef.current = notifications;
   }, [notifications]);
+
+  useEffect(() => {
+    if (!token) return;
+
+    void registerFcmDevice().catch((error) => {
+      console.error("Failed to register push notification device:", error);
+    });
+  }, [token]);
 
   useEffect(() => {
     const handleStorage = (event) => {
@@ -86,6 +96,18 @@ export const NotificationProvider = ({ children }) => {
       }
     } catch (error) {
       console.error("Failed to refresh unread notifications count:", error);
+    }
+  }, []);
+
+  const refreshUnreadMessageCount = useCallback(async () => {
+    const requestUserId = loadedUserIdRef.current;
+
+    try {
+      const response = await axios.get("/messages/unread/count");
+      if (loadedUserIdRef.current !== requestUserId) return;
+      setUnreadMessageCount(Number(response.data?.unreadCount) || 0);
+    } catch (error) {
+      console.error("Failed to refresh unread messages count:", error);
     }
   }, []);
 
@@ -142,6 +164,7 @@ export const NotificationProvider = ({ children }) => {
       userStatusEventVersionRef.current = 0;
       hadConnectionRef.current = false;
       setUnreadCount(0);
+      setUnreadMessageCount(0);
       setNotifications([]);
       setLatestNotification(null);
       setLatestMessage(null);
@@ -175,7 +198,7 @@ export const NotificationProvider = ({ children }) => {
           event.type === "notification-created"
             ? event.data?.notification
             : event.data;
-        if (!notification) return;
+        if (!notification || notification.type === "message") return;
         const id = getNotificationId(notification);
         if (id && notificationIdsRef.current.has(id)) return;
 
@@ -239,6 +262,16 @@ export const NotificationProvider = ({ children }) => {
         return;
       }
 
+      if (event.type === "unread-message-count") {
+        setUnreadMessageCount(Number(event.data?.unreadCount) || 0);
+        return;
+      }
+
+      if (event.type === "chat-read") {
+        void refreshUnreadMessageCount();
+        return;
+      }
+
       if (event.type === "new-message") {
         const message = event.data;
         const id = getMessageId(message);
@@ -262,6 +295,7 @@ export const NotificationProvider = ({ children }) => {
         setLatestMessage(normalized);
         setMessageEventVersion(normalized.eventVersion);
         setMessageEvents((current) => [...current, normalized].slice(-100));
+        void refreshUnreadMessageCount();
         return;
       }
 
@@ -276,6 +310,7 @@ export const NotificationProvider = ({ children }) => {
           );
         }
 
+        void refreshUnreadMessageCount();
         setMessageSeenEvents((current) =>
           [
             ...current,
@@ -371,6 +406,7 @@ export const NotificationProvider = ({ children }) => {
           setConnectionStatus("connected");
           void refreshNotifications();
           void refreshUnreadCount();
+          void refreshUnreadMessageCount();
           if (isReconnect) {
             setRealtimeReconnectVersion((version) => version + 1);
           }
@@ -381,6 +417,7 @@ export const NotificationProvider = ({ children }) => {
           if (hadConnectionRef.current) {
             void refreshNotifications();
             void refreshUnreadCount();
+            void refreshUnreadMessageCount();
             setRealtimeReconnectVersion((version) => version + 1);
           }
           await new Promise((resolve) => setTimeout(resolve, retryDelay));
@@ -395,7 +432,7 @@ export const NotificationProvider = ({ children }) => {
       controller?.abort();
       setConnectionStatus("disconnected");
     };
-  }, [token, refreshNotifications, refreshUnreadCount]);
+  }, [token, refreshNotifications, refreshUnreadCount, refreshUnreadMessageCount]);
 
   const clearLatestNotification = useCallback(() => {
     setLatestNotification(null);
@@ -405,6 +442,7 @@ export const NotificationProvider = ({ children }) => {
     <NotificationContext.Provider
       value={{
         unreadCount,
+        unreadMessageCount,
         notifications,
         latestNotification,
         latestMessage,
@@ -415,8 +453,10 @@ export const NotificationProvider = ({ children }) => {
         connectionStatus,
         realtimeReconnectVersion,
         refreshUnreadCount,
+        refreshUnreadMessageCount,
         refreshNotifications,
         setUnreadCount,
+        setUnreadMessageCount,
         setNotifications,
         clearLatestNotification,
         API_ORIGIN: API_URL.replace(/\/api\/?$/, ""),

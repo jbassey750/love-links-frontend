@@ -5,7 +5,7 @@ import api from "../../api/axios";
 const OTPVerification = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { userId, email, resendCooldown } = location.state || {};
+  const { userId, otpChallenge, email, resendCooldown } = location.state || {};
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
   const [timer, setTimer] = useState(Number(resendCooldown) || 0);
   const [canResend, setCanResend] = useState(!(Number(resendCooldown) > 0));
@@ -19,10 +19,10 @@ const OTPVerification = () => {
 
   // Redirect back to login if someone lands here without going through login first
   useEffect(() => {
-    if (!userId) {
+    if (!userId || !otpChallenge) {
       navigate("/");
     }
-  }, [userId, navigate]);
+  }, [userId, otpChallenge, navigate]);
 
   // Resend Countdown Timer
   useEffect(() => {
@@ -88,6 +88,7 @@ const OTPVerification = () => {
     try {
       const response = await api.post("/otp/verify", {
         userId,
+        otpChallenge,
         otp: fullOtp,
       });
 
@@ -127,7 +128,7 @@ const OTPVerification = () => {
 
     try {
       // Re-triggers OTP generation on the backend (adjust endpoint if you have a dedicated one)
-      const response = await api.post("/otp/send", { userId });
+      const response = await api.post("/otp/send", { userId, otpChallenge });
       setSuccessMessage("A new code has been sent.");
       setOtp(["", "", "", "", "", ""]);
       setTimer(Number(response.data?.resendCooldown) || 60);

@@ -384,6 +384,10 @@ const Chat = (props) => {
           setMessages(messagesWithImages);
           setLoading(false);
 
+          void axios.patch(`/messages/chat/${currentChatId}/read`).catch((error) => {
+            console.warn("Failed to mark conversation as read:", error);
+          });
+
           const unseenIncomingMessages = rawMessages.filter((msg) => {
             const senderId =
               msg.sender?._id?.toString?.() ||

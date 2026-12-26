@@ -25,6 +25,7 @@ const Login = () => {
           state: {
             email: response.data.email || email,
             userId: response.data.userId,
+            otpChallenge: response.data.otpChallenge,
             fullName: response.data.fullName,
             resendCooldown: response.data.resendCooldown,
           },
@@ -81,6 +82,7 @@ const Login = () => {
           state: {
             email: otpEmail,
             userId,
+            otpChallenge: err.response?.data?.otpChallenge,
             fullName: err.response?.data?.fullName || "",
             resendCooldown: err.response?.data?.resendCooldown,
           },
