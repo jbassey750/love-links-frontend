@@ -325,6 +325,31 @@ export const NotificationProvider = ({ children }) => {
         return;
       }
 
+      if (event.type === "message-seen") {
+        const messageId = event.data?.messageId?.toString?.();
+        if (!messageId || seenMessageIdsRef.current.has(messageId)) return;
+
+        seenMessageIdsRef.current.add(messageId);
+        if (seenMessageIdsRef.current.size > 500) {
+          seenMessageIdsRef.current.delete(
+            seenMessageIdsRef.current.values().next().value,
+          );
+        }
+
+        setMessageSeenEvents((current) =>
+          [
+            ...current,
+            {
+              ...event.data,
+              messageId,
+              seenByCurrentUser:
+                event.data?.seenBy?.toString?.() === normalizedUserId,
+            },
+          ].slice(-100),
+        );
+        return;
+      }
+
       if (event.type === "user-status-changed") {
         userStatusEventVersionRef.current += 1;
         setUserStatusEvents((current) =>
