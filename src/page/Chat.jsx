@@ -46,6 +46,9 @@ const Chat = (props) => {
     messageSeenEvents,
     userStatusEvents,
     realtimeReconnectVersion,
+    setUnreadConversationCount,
+    refreshUnreadConversationCount,
+    sendChatMessage,
   } = useContext(NotificationContext);
   const navigate = useNavigate();
 
@@ -384,9 +387,16 @@ const Chat = (props) => {
           setMessages(messagesWithImages);
           setLoading(false);
 
-          void axios.patch(`/messages/chat/${currentChatId}/read`).catch((error) => {
-            console.warn("Failed to mark conversation as read:", error);
-          });
+          void axios
+            .patch(`/messages/chat/${currentChatId}/read`)
+            .then((response) => {
+              const count = Number(response.data?.unreadConversationCount);
+              if (Number.isFinite(count)) setUnreadConversationCount(count);
+              else void refreshUnreadConversationCount();
+            })
+            .catch((error) => {
+              console.warn("Failed to mark conversation as read:", error);
+            });
 
           const unseenIncomingMessages = rawMessages.filter((msg) => {
             const senderId =
@@ -421,7 +431,7 @@ const Chat = (props) => {
       imageUrls.forEach((imageUrl) => URL.revokeObjectURL(imageUrl));
       imageUrls.clear();
     };
-  }, [currentChatId]);
+  }, [currentChatId, refreshUnreadConversationCount, setUnreadConversationCount]);
 
   useEffect(() => {
     if (!currentChatId || realtimeReconnectVersion === 0) return;
@@ -719,8 +729,17 @@ const Chat = (props) => {
         };
       }
 
-      const response = await axios.post("/messages", requestBody);
-      const apiPayload = response.data || {};
+      let apiPayload;
+      if (selectedImageFile) {
+        const response = await axios.post("/messages", requestBody);
+        apiPayload = response.data || {};
+      } else {
+        apiPayload = await sendChatMessage({
+          chatId: currentChatId,
+          message: messageToSend,
+          messageType: "text",
+        });
+      }
       const returnedMessage = apiPayload.data || apiPayload;
 
       if (!apiPayload.success || !returnedMessage) {
@@ -944,7 +963,7 @@ const Chat = (props) => {
   // Loading screen
   // ---------------------------------------------------------
   if (loading) {
-    return <ContentLoader message="Opening conversation..." />;
+    return <ContentLoader variant="chat" message="Opening conversation..." />;
   }
 
   // ---------------------------------------------------------
@@ -2228,24 +2247,7 @@ const Chat = (props) => {
             {/* Profile body */}
             <div className="p-4">
               {profileLoading ? (
-                <div className="text-center py-4">
-                  <div
-                    className="spinner-border spinner-border-sm mb-3"
-                    role="status"
-                    style={{
-                      color: "#73112d",
-                    }}
-                  />
-
-                  <p
-                    className="text-muted mb-0"
-                    style={{
-                      fontSize: "0.8rem",
-                    }}
-                  >
-                    Loading profile...
-                  </p>
-                </div>
+                <ContentLoader variant="user-profile" message="Loading profile..." />
               ) : (
                 <>
                   {/* Quick details */}

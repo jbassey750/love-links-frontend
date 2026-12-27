@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import axios from "../../api/axios";
+import ContentLoader from "../../components/ContentLoader";
 
 const DiaryPage = () => {
   const [entries, setEntries] = useState([]);
@@ -239,16 +240,8 @@ const DiaryPage = () => {
         <div className="row g-3">
           {/* Loading */}
           {loading ? (
-            <div className="text-center py-5 text-muted col-12">
-              <div
-                className="spinner-border"
-                role="status"
-                style={{ color: "#5c1d24" }}
-              >
-                <span className="visually-hidden">Loading...</span>
-              </div>
-
-              <p className="mt-3 mb-0">Loading your diary...</p>
+            <div className="col-12">
+              <ContentLoader variant="diary" message="Loading your diary..." />
             </div>
           ) : entries.length === 0 ? (
             /* Empty Diary */

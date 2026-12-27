@@ -258,7 +258,7 @@ const AdminChat = () => {
   if (loading) {
     return (
       <div className="container-fluid py-4">
-        <ContentLoader message="Loading conversation..." />
+        <ContentLoader variant="admin-chat" message="Loading conversation..." />
       </div>
     );
   }

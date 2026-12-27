@@ -204,7 +204,7 @@ const Discover = ({ location = "Amsterdam" }) => {
   };
 
   if (loading) {
-    return <ContentLoader message="Finding profiles near you" />;
+    return <ContentLoader variant="discovery" message="Finding profiles near you" />;
   }
 
   // Start tracking a swipe gesture

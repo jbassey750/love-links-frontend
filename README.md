@@ -14,3 +14,12 @@ The React Compiler is not enabled on this template because of its impact on dev 
 ## Expanding the ESLint configuration
 
 If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+
+## Realtime and push notifications
+
+Set `VITE_API_URL` to the backend API base URL, including `/api`. The frontend
+uses SSE for non-chat notifications and Socket.IO for chat. Web push registration
+requires the Firebase web configuration variables used by the app and
+`VITE_FIREBASE_VAPID_KEY`; the browser must support service workers and the user
+must grant notification permission. The device token is then registered with
+the authenticated backend profile route.

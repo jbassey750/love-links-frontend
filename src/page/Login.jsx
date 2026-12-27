@@ -1,19 +1,48 @@
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import api from "../api/axios";
 import updateUserLocation from "../utils/updateUserLocation";
+import { clearOtpLoginState, saveOtpLoginState } from "../utils/otpLoginState";
 
 const Login = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const location = useLocation();
+  const [error, setError] = useState(location.state?.authMessage || "");
+  const loginInFlightRef = useRef(false);
 
   const navigate = useNavigate();
 
+  useEffect(() => {
+    clearOtpLoginState();
+  }, []);
+
+  const continueToOtp = (data, fallbackEmail) => {
+    const userId = data.userId || data.user?._id || data.user?.id;
+    const otpChallenge = data.otpChallenge;
+
+    if (!userId || !otpChallenge) return false;
+
+    const otpState = {
+      email: data.email || fallbackEmail,
+      userId,
+      otpChallenge,
+      fullName: data.fullName || data.user?.fullName || "",
+      resendCooldown: data.resendCooldown,
+      expiresAt: data.expiresAt,
+    };
+    saveOtpLoginState(otpState);
+    navigate("/otp-verification", { state: otpState });
+    return true;
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loginInFlightRef.current) return;
+
+    loginInFlightRef.current = true;
     setLoading(true);
     setError("");
 
@@ -21,15 +50,9 @@ const Login = () => {
       const response = await api.post("/auth/login", { email, password });
 
       if (response.data.requiresOTP) {
-        navigate("/otp-verification", {
-          state: {
-            email: response.data.email || email,
-            userId: response.data.userId,
-            otpChallenge: response.data.otpChallenge,
-            fullName: response.data.fullName,
-            resendCooldown: response.data.resendCooldown,
-          },
-        });
+        if (!continueToOtp(response.data, email)) {
+          setError("We couldn't start verification. Please try logging in again.");
+        }
         return;
       }
 
@@ -67,7 +90,6 @@ const Login = () => {
     } catch (err) {
       const backendMessage = err.response?.data?.message;
       const requiresOTP = err.response?.data?.requiresOTP === true;
-      const userId = err.response?.data?.userId;
       const otpEmail = err.response?.data?.email || email;
       const emailSent = err.response?.data?.emailSent === true;
 
@@ -77,16 +99,7 @@ const Login = () => {
       });
 
       // Handle OTP verification
-      if (requiresOTP && emailSent && userId) {
-        navigate("/otp-verification", {
-          state: {
-            email: otpEmail,
-            userId,
-            otpChallenge: err.response?.data?.otpChallenge,
-            fullName: err.response?.data?.fullName || "",
-            resendCooldown: err.response?.data?.resendCooldown,
-          },
-        });
+      if (requiresOTP && emailSent && continueToOtp(err.response.data, otpEmail)) {
         return;
       }
 
@@ -99,6 +112,7 @@ const Login = () => {
           `Request failed${status ? ` (${status})` : ""}: ${networkMessage}`,
       );
     } finally {
+      loginInFlightRef.current = false;
       setLoading(false);
     }
   };

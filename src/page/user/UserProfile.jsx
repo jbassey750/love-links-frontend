@@ -78,7 +78,7 @@ const UserProfile = () => {
   };
 
   if (loading) {
-    return <ContentLoader message="Loading profile..." />;
+    return <ContentLoader variant="user-profile" message="Loading profile..." />;
   }
 
   if (error || !user) {

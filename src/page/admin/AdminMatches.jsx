@@ -274,7 +274,7 @@ const AdminMatches = () => {
             minHeight: "calc(100vh - 64px)",
           }}
         >
-          <ContentLoader message="Loading active matches..." />
+          <ContentLoader variant="table" message="Loading active matches..." />
         </div>
       </>
     );

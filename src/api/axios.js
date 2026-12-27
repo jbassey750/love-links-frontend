@@ -1,19 +1,21 @@
 import axios from "axios";
 
 const api = axios.create({
-  baseURL: (import.meta.env.VITE_API_URL || "").trim().replace(/\/$/, ""),
+  baseURL: (
+    import.meta.env.VITE_API_URL || "http://localhost:5000/api"
+  ).trim().replace(/\/$/, ""),
 });
 
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem("token");
 
-  const publicRoutes = ["/auth/login", "/auth/signup"];
+  const publicRoutes = ["/auth/login", "/auth/signup", "/otp/verify", "/otp/send"];
 
   const isPublicRoute = publicRoutes.some((route) =>
     config.url?.startsWith(route)
   );
 
-  if (token && !isPublicRoute) {
+  if (token && !isPublicRoute && !config.headers?.Authorization) {
     config.headers = config.headers || {};
     config.headers.Authorization = `Bearer ${token}`;
   }

@@ -559,7 +559,7 @@ const Notifications = () => {
 
   if (loading) {
     return (
-      <ContentLoader message="Fetching your notifications..." />
+      <ContentLoader variant="notifications" message="Fetching your notifications..." />
     );
   }
 

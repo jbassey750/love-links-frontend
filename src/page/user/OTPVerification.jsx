@@ -1,26 +1,42 @@
-import React, { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import api from "../../api/axios";
+import {
+  clearOtpLoginState,
+  readOtpLoginState,
+  saveOtpLoginState,
+} from "../../utils/otpLoginState";
 
 const OTPVerification = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { userId, otpChallenge, email, resendCooldown } = location.state || {};
+  const storedOtpState = readOtpLoginState();
+  const routeState = location.state || {};
+  const userId = routeState.userId || storedOtpState?.userId;
+  const otpChallenge = routeState.otpChallenge || storedOtpState?.otpChallenge;
+  const email = routeState.email || storedOtpState?.email;
+  const resendCooldown = storedOtpState?.resendCooldown ?? routeState.resendCooldown;
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
   const [timer, setTimer] = useState(Number(resendCooldown) || 0);
-  const [canResend, setCanResend] = useState(!(Number(resendCooldown) > 0));
+  const canResend = timer <= 0;
   const [isVerifying, setIsVerifying] = useState(false);
+  const [isResending, setIsResending] = useState(false);
   const [successMessage, setSuccessMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
 
   const inputRefs = useRef([]);
+  const verifyInFlightRef = useRef(false);
+  const resendInFlightRef = useRef(false);
 
-  // Pulled from login page redirect: navigate("/otp-verification", { state: { userId, email } })
-
-  // Redirect back to login if someone lands here without going through login first
   useEffect(() => {
     if (!userId || !otpChallenge) {
-      navigate("/");
+      clearOtpLoginState();
+      navigate("/", {
+        replace: true,
+        state: {
+          authMessage: "Your verification session is missing or expired. Please log in again.",
+        },
+      });
     }
   }, [userId, otpChallenge, navigate]);
 
@@ -32,7 +48,6 @@ const OTPVerification = () => {
         setTimer((prev) => prev - 1);
       }, 1000);
     } else {
-      setCanResend(true);
       clearInterval(interval);
     }
     return () => clearInterval(interval);
@@ -40,14 +55,22 @@ const OTPVerification = () => {
 
   // Auto-focus next input field on typing
   const handleChange = (index, value) => {
-    if (isNaN(value)) return;
+    const digits = value.replace(/\D/g, "");
+    if (value && !digits) return;
 
     const newOtp = [...otp];
-    newOtp[index] = value.substring(value.length - 1);
+    if (digits.length > 1) {
+      digits.slice(0, 6 - index).split("").forEach((digit, offset) => {
+        newOtp[index + offset] = digit;
+      });
+    } else {
+      newOtp[index] = digits;
+    }
     setOtp(newOtp);
 
-    if (value && index < 5) {
-      inputRefs.current[index + 1].focus();
+    const nextIndex = Math.min(index + Math.max(digits.length, 1), 5);
+    if (digits && nextIndex < 5) {
+      inputRefs.current[nextIndex].focus();
     }
   };
 
@@ -79,9 +102,20 @@ const OTPVerification = () => {
 
   const handleVerify = async (e) => {
     e.preventDefault();
-    const fullOtp = otp.join("");
-    if (fullOtp.length < 6) return;
+    if (verifyInFlightRef.current) return;
 
+    const fullOtp = otp.join("");
+    if (!userId || !otpChallenge) {
+      clearOtpLoginState();
+      navigate("/", {
+        replace: true,
+        state: { authMessage: "Your verification session is missing. Please log in again." },
+      });
+      return;
+    }
+    if (!/^\d{6}$/.test(fullOtp)) return;
+
+    verifyInFlightRef.current = true;
     setIsVerifying(true);
     setErrorMessage("");
 
@@ -97,6 +131,7 @@ const OTPVerification = () => {
         window.dispatchEvent(new Event("auth-token-changed"));
       }
 
+      clearOtpLoginState();
       setSuccessMessage("Verification successful!");
 
       // Redirect based on user role, same logic as login
@@ -119,20 +154,38 @@ const OTPVerification = () => {
       setOtp(["", "", "", "", "", ""]);
       inputRefs.current[0].focus();
     } finally {
+      verifyInFlightRef.current = false;
       setIsVerifying(false);
     }
   };
 
   const handleResend = async () => {
-    if (!canResend) return;
+    if (!canResend || resendInFlightRef.current) return;
 
+    if (!userId || !otpChallenge) {
+      clearOtpLoginState();
+      navigate("/", {
+        replace: true,
+        state: { authMessage: "Your verification session is missing. Please log in again." },
+      });
+      return;
+    }
+
+    resendInFlightRef.current = true;
+    setIsResending(true);
     try {
-      // Re-triggers OTP generation on the backend (adjust endpoint if you have a dedicated one)
       const response = await api.post("/otp/send", { userId, otpChallenge });
       setSuccessMessage("A new code has been sent.");
       setOtp(["", "", "", "", "", ""]);
-      setTimer(Number(response.data?.resendCooldown) || 60);
-      setCanResend(false);
+      const nextCooldown = Number(response.data?.resendCooldown) || 60;
+      setTimer(nextCooldown);
+      saveOtpLoginState({
+        userId,
+        otpChallenge,
+        email,
+        resendCooldown: nextCooldown,
+        expiresAt: response.data?.expiresAt || storedOtpState?.expiresAt,
+      });
       inputRefs.current[0].focus();
     } catch (err) {
       setErrorMessage(
@@ -141,9 +194,23 @@ const OTPVerification = () => {
       const retryAfter = Number(err.response?.data?.retryAfter) || 0;
       if (retryAfter > 0) {
         setTimer(retryAfter);
-        setCanResend(false);
+        saveOtpLoginState({
+          userId,
+          otpChallenge,
+          email,
+          resendCooldown: retryAfter,
+          expiresAt: storedOtpState?.expiresAt,
+        });
       }
+    } finally {
+      resendInFlightRef.current = false;
+      setIsResending(false);
     }
+  };
+
+  const handleCancel = () => {
+    clearOtpLoginState();
+    navigate("/", { replace: true });
   };
 
   return (
@@ -222,6 +289,7 @@ const OTPVerification = () => {
                     ref={(el) => (inputRefs.current[idx] = el)}
                     type="text"
                     inputMode="numeric"
+                    autoComplete={idx === 0 ? "one-time-code" : "off"}
                     maxLength="1"
                     value={digit}
                     onChange={(e) => handleChange(idx, e.target.value)}
@@ -265,10 +333,11 @@ const OTPVerification = () => {
                 {canResend ? (
                   <button
                     onClick={handleResend}
+                    disabled={isResending}
                     className="btn btn-link text-decoration-none p-0 fw-bold border-0 align-baseline"
                     style={{ color: "#5c1d24", fontSize: "0.875rem" }}
                   >
-                    Resend Code
+                    {isResending ? "Sending..." : "Resend Code"}
                   </button>
                 ) : (
                   <span className="fw-semibold text-dark">
@@ -276,6 +345,13 @@ const OTPVerification = () => {
                   </span>
                 )}
               </p>
+              <button
+                type="button"
+                onClick={handleCancel}
+                className="btn btn-link text-decoration-none p-0 mt-3"
+              >
+                Back to login
+              </button>
             </div>
 
           </div>

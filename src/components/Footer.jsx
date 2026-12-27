@@ -3,9 +3,9 @@ import { Link, useLocation } from "react-router-dom";
 import { NotificationContext } from "../context/NotificationContext";
 
 const Footer = () => {
-  const { unreadCount, unreadMessageCount } = useContext(NotificationContext);
+  const { unreadCount, unreadConversationCount } = useContext(NotificationContext);
   const hasUnreadNotifications = unreadCount > 0;
-  const hasUnreadMessages = unreadMessageCount > 0;
+  const hasUnreadConversations = unreadConversationCount > 0;
   const location = useLocation();
 
   const isActive = (path) => {
@@ -29,7 +29,7 @@ const Footer = () => {
       path: "/conversations",
       icon: "bi-chat-dots",
       active: isActive("/conversations"),
-      badge: hasUnreadMessages ? unreadMessageCount : 0,
+      badge: hasUnreadConversations ? unreadConversationCount : 0,
     },
     {
       label: "Notifications",
@@ -107,7 +107,7 @@ const Footer = () => {
                 >
                   {item.badge > 99 ? "99+" : item.badge}
                   <span className="visually-hidden">
-                    {item.label === "Chat" ? "Unread messages" : "Unread notifications"}
+                    {item.label === "Chat" ? "Unread conversations" : "Unread notifications"}
                   </span>
                 </span>
               )}

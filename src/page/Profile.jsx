@@ -187,7 +187,7 @@ const Profile = () => {
   };
 
   if (loading) {
-    return <ContentLoader message="Loading your profile..." />;
+    return <ContentLoader variant="profile" message="Loading your profile..." />;
   }
 
   if (!user) {

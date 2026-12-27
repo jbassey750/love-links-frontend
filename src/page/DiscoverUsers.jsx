@@ -286,7 +286,7 @@ const fetchUsers = async (activeFilters = filters) => {
   // Render
   // --------------------------------------------------
   if (loading) {
-    return <ContentLoader message="Finding people for you..." />;
+    return <ContentLoader variant="users-grid" message="Finding people for you..." />;
   }
 
   return (

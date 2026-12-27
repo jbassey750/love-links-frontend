@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import axios from "../api/axios";
+import { io } from "socket.io-client";
 import { NotificationContext } from "./NotificationContext";
-import { registerFcmDevice } from "../services/firebaseMessaging";
+import {
+  registerFcmDevice,
+  unregisterFcmDevice,
+} from "../services/firebaseMessaging";
 
 const API_URL = (
   import.meta.env.VITE_API_URL || "http://localhost:5000/api"
@@ -27,9 +31,21 @@ const getNotificationId = (notification) =>
 const getMessageId = (message) =>
   message?._id?.toString?.() || message?.id?.toString?.() || null;
 
+const CHAT_EVENT_TYPES = new Set([
+  "new-message",
+  "fake-account-message",
+  "message-seen",
+  "message-edited",
+  "message-deleted",
+  "chat-read",
+  "unread-conversation-count",
+  "chat-deactivated",
+  "user-status-changed",
+]);
+
 export const NotificationProvider = ({ children }) => {
   const [unreadCount, setUnreadCount] = useState(0);
-  const [unreadMessageCount, setUnreadMessageCount] = useState(0);
+  const [unreadConversationCount, setUnreadConversationCount] = useState(0);
   const [notifications, setNotifications] = useState([]);
   const [latestNotification, setLatestNotification] = useState(null);
   const [latestMessage, setLatestMessage] = useState(null);
@@ -41,12 +57,15 @@ export const NotificationProvider = ({ children }) => {
   const [realtimeReconnectVersion, setRealtimeReconnectVersion] = useState(0);
   const [token, setToken] = useState(() => localStorage.getItem("token"));
 
+  const socketRef = useRef(null);
+  const previousAuthTokenRef = useRef(token);
   const lastEventIdRef = useRef(null);
   const notificationIdsRef = useRef(new Set());
   const messageIdsRef = useRef(new Set());
   const seenMessageIdsRef = useRef(new Set());
   const notificationEventVersionRef = useRef(0);
   const messageEventVersionRef = useRef(0);
+  const unreadConversationCountRequestVersionRef = useRef(0);
   const userStatusEventVersionRef = useRef(0);
   const hadConnectionRef = useRef(false);
   const notificationsRef = useRef(notifications);
@@ -57,11 +76,25 @@ export const NotificationProvider = ({ children }) => {
   }, [notifications]);
 
   useEffect(() => {
-    if (!token) return;
+    const previousToken = previousAuthTokenRef.current;
+    const previousUserId = getTokenUserId(previousToken)?.toString() || null;
+    const currentUserId = getTokenUserId(token)?.toString() || null;
+    previousAuthTokenRef.current = token;
 
-    void registerFcmDevice().catch((error) => {
-      console.error("Failed to register push notification device:", error);
-    });
+    const unregisterPreviousUser =
+      previousToken && previousUserId && previousUserId !== currentUserId
+        ? unregisterFcmDevice(previousToken).catch((error) => {
+            console.error("Failed to unregister previous push device:", error);
+          })
+        : Promise.resolve();
+
+    if (!token || !currentUserId) return;
+
+    void unregisterPreviousUser
+      .then(() => registerFcmDevice())
+      .catch((error) => {
+        console.error("Failed to register push notification device:", error);
+      });
   }, [token]);
 
   useEffect(() => {
@@ -99,17 +132,57 @@ export const NotificationProvider = ({ children }) => {
     }
   }, []);
 
-  const refreshUnreadMessageCount = useCallback(async () => {
+  const refreshUnreadConversationCount = useCallback(async () => {
+    const requestVersion = ++unreadConversationCountRequestVersionRef.current;
     const requestUserId = loadedUserIdRef.current;
 
     try {
       const response = await axios.get("/messages/unread/count");
-      if (loadedUserIdRef.current !== requestUserId) return;
-      setUnreadMessageCount(Number(response.data?.unreadCount) || 0);
+      if (
+        loadedUserIdRef.current !== requestUserId ||
+        unreadConversationCountRequestVersionRef.current !== requestVersion
+      ) return;
+      setUnreadConversationCount(
+        Number(response.data?.unreadConversationCount) || 0,
+      );
     } catch (error) {
-      console.error("Failed to refresh unread messages count:", error);
+      console.error("Failed to refresh unread conversations count:", error);
     }
   }, []);
+
+  const sendChatMessage = useCallback(
+    (payload) =>
+      new Promise((resolve, reject) => {
+        const socket = socketRef.current;
+        if (!socket) {
+          reject(new Error("Chat connection is unavailable. Please retry."));
+          return;
+        }
+
+        socket.timeout(15000).emit(
+          "chat:send-message",
+          payload,
+          (timeoutError, response) => {
+            if (timeoutError) {
+              reject(new Error("Message send timed out. Please retry."));
+              return;
+            }
+            if (response?.success) {
+              resolve(response);
+              return;
+            }
+
+            const error = new Error(response?.message || "Failed to send message.");
+            error.response = {
+              status: response?.statusCode || 500,
+              data: response,
+            };
+            reject(error);
+          },
+        );
+      }),
+    [],
+  );
 
   const refreshNotifications = useCallback(async () => {
     const requestVersion = notificationEventVersionRef.current;
@@ -159,12 +232,13 @@ export const NotificationProvider = ({ children }) => {
       notificationIdsRef.current.clear();
       messageIdsRef.current.clear();
       seenMessageIdsRef.current.clear();
+      unreadConversationCountRequestVersionRef.current += 1;
       notificationEventVersionRef.current += 1;
       messageEventVersionRef.current = 0;
       userStatusEventVersionRef.current = 0;
       hadConnectionRef.current = false;
       setUnreadCount(0);
-      setUnreadMessageCount(0);
+      setUnreadConversationCount(0);
       setNotifications([]);
       setLatestNotification(null);
       setLatestMessage(null);
@@ -180,6 +254,7 @@ export const NotificationProvider = ({ children }) => {
 
     let stopped = false;
     let controller;
+    let socket;
 
     const handleEvent = (event) => {
       if (event.id) lastEventIdRef.current = event.id;
@@ -187,6 +262,7 @@ export const NotificationProvider = ({ children }) => {
       if (event.type === "sync-required") {
         void refreshNotifications();
         void refreshUnreadCount();
+        void refreshUnreadConversationCount();
       }
 
       if (
@@ -262,13 +338,16 @@ export const NotificationProvider = ({ children }) => {
         return;
       }
 
-      if (event.type === "unread-message-count") {
-        setUnreadMessageCount(Number(event.data?.unreadCount) || 0);
+      if (event.type === "unread-conversation-count") {
+        unreadConversationCountRequestVersionRef.current += 1;
+        setUnreadConversationCount(
+          Number(event.data?.unreadConversationCount) || 0,
+        );
         return;
       }
 
       if (event.type === "chat-read") {
-        void refreshUnreadMessageCount();
+        void refreshUnreadConversationCount();
         return;
       }
 
@@ -295,7 +374,7 @@ export const NotificationProvider = ({ children }) => {
         setLatestMessage(normalized);
         setMessageEventVersion(normalized.eventVersion);
         setMessageEvents((current) => [...current, normalized].slice(-100));
-        void refreshUnreadMessageCount();
+        void refreshUnreadConversationCount();
         return;
       }
 
@@ -310,32 +389,7 @@ export const NotificationProvider = ({ children }) => {
           );
         }
 
-        void refreshUnreadMessageCount();
-        setMessageSeenEvents((current) =>
-          [
-            ...current,
-            {
-              ...event.data,
-              messageId,
-              seenByCurrentUser:
-                event.data?.seenBy?.toString?.() === normalizedUserId,
-            },
-          ].slice(-100),
-        );
-        return;
-      }
-
-      if (event.type === "message-seen") {
-        const messageId = event.data?.messageId?.toString?.();
-        if (!messageId || seenMessageIdsRef.current.has(messageId)) return;
-
-        seenMessageIdsRef.current.add(messageId);
-        if (seenMessageIdsRef.current.size > 500) {
-          seenMessageIdsRef.current.delete(
-            seenMessageIdsRef.current.values().next().value,
-          );
-        }
-
+        void refreshUnreadConversationCount();
         setMessageSeenEvents((current) =>
           [
             ...current,
@@ -375,7 +429,9 @@ export const NotificationProvider = ({ children }) => {
       }
       if (!dataLines.length) return;
       try {
-        handleEvent(JSON.parse(dataLines.join("\n")));
+        const parsedEvent = JSON.parse(dataLines.join("\n"));
+        if (CHAT_EVENT_TYPES.has(parsedEvent.type)) return;
+        handleEvent(parsedEvent);
       } catch (error) {
         console.error("Failed to parse real-time event:", error);
       }
@@ -401,6 +457,14 @@ export const NotificationProvider = ({ children }) => {
     };
 
     const runStream = async () => {
+      socket = io(API_URL.replace(/\/api\/?$/, ""), {
+        auth: { token },
+        withCredentials: true,
+      });
+      socketRef.current = socket;
+      socket.on("chat:event", handleEvent);
+
+      void refreshUnreadConversationCount();
       let retryDelay = 1000;
       while (!stopped) {
         controller = new AbortController();
@@ -431,7 +495,7 @@ export const NotificationProvider = ({ children }) => {
           setConnectionStatus("connected");
           void refreshNotifications();
           void refreshUnreadCount();
-          void refreshUnreadMessageCount();
+          void refreshUnreadConversationCount();
           if (isReconnect) {
             setRealtimeReconnectVersion((version) => version + 1);
           }
@@ -442,7 +506,7 @@ export const NotificationProvider = ({ children }) => {
           if (hadConnectionRef.current) {
             void refreshNotifications();
             void refreshUnreadCount();
-            void refreshUnreadMessageCount();
+            void refreshUnreadConversationCount();
             setRealtimeReconnectVersion((version) => version + 1);
           }
           await new Promise((resolve) => setTimeout(resolve, retryDelay));
@@ -455,9 +519,17 @@ export const NotificationProvider = ({ children }) => {
     return () => {
       stopped = true;
       controller?.abort();
+      socket?.off("chat:event", handleEvent);
+      socket?.disconnect();
+      if (socketRef.current === socket) socketRef.current = null;
       setConnectionStatus("disconnected");
     };
-  }, [token, refreshNotifications, refreshUnreadCount, refreshUnreadMessageCount]);
+  }, [
+    token,
+    refreshNotifications,
+    refreshUnreadCount,
+    refreshUnreadConversationCount,
+  ]);
 
   const clearLatestNotification = useCallback(() => {
     setLatestNotification(null);
@@ -467,7 +539,7 @@ export const NotificationProvider = ({ children }) => {
     <NotificationContext.Provider
       value={{
         unreadCount,
-        unreadMessageCount,
+        unreadConversationCount,
         notifications,
         latestNotification,
         latestMessage,
@@ -478,12 +550,13 @@ export const NotificationProvider = ({ children }) => {
         connectionStatus,
         realtimeReconnectVersion,
         refreshUnreadCount,
-        refreshUnreadMessageCount,
+        refreshUnreadConversationCount,
         refreshNotifications,
         setUnreadCount,
-        setUnreadMessageCount,
+        setUnreadConversationCount,
         setNotifications,
         clearLatestNotification,
+        sendChatMessage,
         API_ORIGIN: API_URL.replace(/\/api\/?$/, ""),
       }}
     >

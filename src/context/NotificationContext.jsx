@@ -2,7 +2,7 @@ import { createContext } from "react";
 
 export const NotificationContext = createContext({
   unreadCount: 0,
-  unreadMessageCount: 0,
+  unreadConversationCount: 0,
   notifications: [],
   latestNotification: null,
   latestMessage: null,
@@ -13,10 +13,12 @@ export const NotificationContext = createContext({
   connectionStatus: "disconnected",
   realtimeReconnectVersion: 0,
   refreshUnreadCount: async () => {},
-  refreshUnreadMessageCount: async () => {},
+  refreshUnreadConversationCount: async () => {},
   refreshNotifications: async () => {},
   setUnreadCount: () => {},
+  setUnreadConversationCount: () => {},
   setNotifications: () => {},
   clearLatestNotification: () => {},
+  sendChatMessage: async () => {},
   API_ORIGIN: "",
 });

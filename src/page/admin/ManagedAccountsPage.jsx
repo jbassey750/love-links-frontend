@@ -431,7 +431,7 @@ const ManagedAccountsPage = () => {
         <AdminNavbar />
 
         <div className="flex-grow-1 d-flex align-items-center justify-content-center">
-          <ContentLoader message="Loading managed accounts..." />
+          <ContentLoader variant="table" message="Loading managed accounts..." />
         </div>
       </div>
     );

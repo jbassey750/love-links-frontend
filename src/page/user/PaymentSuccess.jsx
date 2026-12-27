@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import api from "../../api/axios";
+import ContentLoader from "../../components/ContentLoader";
 
 const PaymentSuccess = () => {
   const [searchParams] = useSearchParams();
@@ -167,21 +168,7 @@ if (
     >
       <div className="text-center p-4" style={{ maxWidth: "420px" }}>
         {status === "verifying" && (
-          <>
-            <div
-              className="spinner-border mb-3"
-              style={{ color: "#73112D" }}
-              role="status"
-            />
-
-            <h4 className="fw-bold text-dark">
-              Verifying your payment...
-            </h4>
-
-            <p className="text-muted">
-              Please don't close this page.
-            </p>
-          </>
+          <ContentLoader variant="payment" message="Verifying your payment..." />
         )}
 
         {status === "success" && (

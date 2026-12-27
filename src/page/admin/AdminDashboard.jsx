@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 import AdminNavbar from "./adminHearder";
 
 import api from "../../api/axios";
+import { SkeletonBlock } from "../../components/ContentLoader";
 
 const AdminDashboard = () => {
   const [activeTab, setActiveTab] = useState("users");
@@ -369,7 +370,7 @@ const AdminDashboard = () => {
                   style={{ fontSize: "1.5rem" }}
                 >
                   {loadingStats
-                    ? "..."
+                    ? <SkeletonBlock className="page-skeleton-stat" />
                     : stats.totalUsers.toLocaleString()}
                 </h3>
               </div>
@@ -407,7 +408,7 @@ const AdminDashboard = () => {
                   style={{ fontSize: "1.5rem" }}
                 >
                   {loadingStats
-                    ? "..."
+                    ? <SkeletonBlock className="page-skeleton-stat" />
                     : stats.managedUsers.toLocaleString()}
                 </h3>
               </div>
@@ -445,7 +446,7 @@ const AdminDashboard = () => {
                   style={{ fontSize: "1.5rem" }}
                 >
                   {loadingStats
-                    ? "..."
+                    ? <SkeletonBlock className="page-skeleton-stat" />
                     : stats.premiumUsers.toLocaleString()}
                 </h3>
               </div>
@@ -483,7 +484,7 @@ const AdminDashboard = () => {
                   style={{ fontSize: "1.5rem" }}
                 >
                   {loadingStats
-                    ? "..."
+                    ? <SkeletonBlock className="page-skeleton-stat" />
                     : stats.moderators.toLocaleString()}
                 </h3>
               </div>
@@ -521,7 +522,7 @@ const AdminDashboard = () => {
                   style={{ fontSize: "1.5rem" }}
                 >
                   {loadingStats
-                    ? "..."
+                    ? <SkeletonBlock className="page-skeleton-stat" />
                     : stats.activeMatches.toLocaleString()}
                 </h3>
               </div>
@@ -559,7 +560,7 @@ const AdminDashboard = () => {
                   style={{ fontSize: "1.5rem" }}
                 >
                   {loadingStats
-                    ? "..."
+                    ? <SkeletonBlock className="page-skeleton-stat" />
                     : stats.pendingVerifications.toLocaleString()}
                 </h3>
               </div>
@@ -708,20 +709,17 @@ const AdminDashboard = () => {
                   </tr>
                 </thead>
 
-                <tbody>
+                <tbody aria-busy={loadingUsers}>
                   {loadingUsers ? (
-                    <tr>
-                      <td
-                        colSpan="6"
-                        className="text-center py-5 text-muted"
-                      >
-                        <div
-                          className="spinner-border spinner-border-sm me-2"
-                          role="status"
-                        ></div>
-                        Loading users...
-                      </td>
-                    </tr>
+                    Array.from({ length: 5 }, (_, row) => (
+                      <tr key={`loading-user-${row}`}>
+                        {Array.from({ length: 6 }, (_, cell) => (
+                          <td className="py-3 px-3" key={cell}>
+                            <SkeletonBlock className="page-skeleton-table-cell" />
+                          </td>
+                        ))}
+                      </tr>
+                    ))
                   ) : usersError ? (
                     <tr>
                       <td
@@ -944,20 +942,17 @@ const AdminDashboard = () => {
                   </tr>
                 </thead>
 
-                <tbody>
+                <tbody aria-busy={loadingModerators}>
                   {loadingModerators ? (
-                    <tr>
-                      <td
-                        colSpan="8"
-                        className="text-center py-5 text-muted"
-                      >
-                        <div
-                          className="spinner-border spinner-border-sm me-2"
-                          role="status"
-                        ></div>
-                        Loading moderator monitoring...
-                      </td>
-                    </tr>
+                    Array.from({ length: 5 }, (_, row) => (
+                      <tr key={`loading-moderator-${row}`}>
+                        {Array.from({ length: 8 }, (_, cell) => (
+                          <td className="py-3 px-3" key={cell}>
+                            <SkeletonBlock className="page-skeleton-table-cell" />
+                          </td>
+                        ))}
+                      </tr>
+                    ))
                   ) : moderatorsError ? (
                     <tr>
                       <td

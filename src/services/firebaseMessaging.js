@@ -12,6 +12,7 @@ const firebaseConfig = {
 };
 
 let messagingInstance = null;
+let foregroundMessageListenerRegistered = false;
 
 const getFirebaseMessaging = async () => {
   if (!(await isSupported())) return null;
@@ -59,21 +60,27 @@ export const registerFcmDevice = async () => {
   await api.post("/profile/me/fcm-token", { token });
   localStorage.setItem("fcm-device-token", token);
 
-  onMessage(messaging, (payload) => {
-    window.dispatchEvent(
-      new CustomEvent("enamora-fcm-message", { detail: payload }),
-    );
-  });
+  if (!foregroundMessageListenerRegistered) {
+    onMessage(messaging, (payload) => {
+      window.dispatchEvent(
+        new CustomEvent("enamora-fcm-message", { detail: payload }),
+      );
+    });
+    foregroundMessageListenerRegistered = true;
+  }
 
   return token;
 };
 
-export const unregisterFcmDevice = async () => {
+export const unregisterFcmDevice = async (accessToken) => {
   const token = localStorage.getItem("fcm-device-token");
-  if (!token) return;
+  if (!token || !accessToken) return;
 
   try {
-    await api.delete("/profile/me/fcm-token", { data: { token } });
+    await api.delete("/profile/me/fcm-token", {
+      data: { token },
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
   } finally {
     localStorage.removeItem("fcm-device-token");
   }

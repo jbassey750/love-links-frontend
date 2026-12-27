@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import axios from "../../api/axios";
+import ContentLoader from "../../components/ContentLoader";
 
 const defaultAvatar = "https://via.placeholder.com/150";
 
@@ -278,17 +279,10 @@ const DatePlannerPage = () => {
 
         <div className="d-flex flex-column gap-3">
           {loading ? (
-            <div className="text-center py-5 text-muted">
-              <div
-                className="spinner-border"
-                style={{ color: "#5c1d24" }}
-                role="status"
-              >
-                <span className="visually-hidden">Loading...</span>
-              </div>
-
-              <p className="mt-3">Loading {activeTab} dates...</p>
-            </div>
+            <ContentLoader
+              variant="planner"
+              message={`Loading ${activeTab} dates...`}
+            />
           ) : plans.length === 0 ? (
             <div className="text-center py-5 text-muted">
               <i className="bi bi-calendar-event fs-1 d-block mb-2 opacity-50"></i>

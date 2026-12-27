@@ -70,6 +70,8 @@ const ConversationsList = () => {
     messageEventVersion,
     messageSeenEvents,
     realtimeReconnectVersion,
+    setUnreadConversationCount,
+    refreshUnreadConversationCount,
   } = useContext(NotificationContext);
 
   const [loading, setLoading] = useState(true);
@@ -371,9 +373,16 @@ const ConversationsList = () => {
 
   // Handle selecting chat and marking as read
   const handleSelectChat = (chat) => {
-    void axios.patch(`/messages/chat/${chat.chatId}/read`).catch((error) => {
-      console.error("Failed to mark conversation as read:", error);
-    });
+    void axios
+      .patch(`/messages/chat/${chat.chatId}/read`)
+      .then((response) => {
+        const count = Number(response.data?.unreadConversationCount);
+        if (Number.isFinite(count)) setUnreadConversationCount(count);
+        else void refreshUnreadConversationCount();
+      })
+      .catch((error) => {
+        console.error("Failed to mark conversation as read:", error);
+      });
     setConversations((prev) =>
       prev.map((item) =>
         item.id === chat.id
@@ -445,7 +454,7 @@ const ConversationsList = () => {
   };
 
   if (loading) {
-    return <ContentLoader message="Loading conversations..." />;
+    return <ContentLoader variant="conversations" message="Loading conversations..." />;
   }
 
   return (
