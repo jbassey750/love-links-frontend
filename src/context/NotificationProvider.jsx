@@ -70,6 +70,10 @@ export const NotificationProvider = ({ children }) => {
   const hadConnectionRef = useRef(false);
   const notificationsRef = useRef(notifications);
   const loadedUserIdRef = useRef(null);
+  const updateUnreadConversationCount = useCallback((value) => {
+    unreadConversationCountRequestVersionRef.current += 1;
+    setUnreadConversationCount(value);
+  }, []);
 
   useEffect(() => {
     notificationsRef.current = notifications;
@@ -142,13 +146,13 @@ export const NotificationProvider = ({ children }) => {
         loadedUserIdRef.current !== requestUserId ||
         unreadConversationCountRequestVersionRef.current !== requestVersion
       ) return;
-      setUnreadConversationCount(
+      updateUnreadConversationCount(
         Number(response.data?.unreadConversationCount) || 0,
       );
     } catch (error) {
       console.error("Failed to refresh unread conversations count:", error);
     }
-  }, []);
+  }, [updateUnreadConversationCount]);
 
   const sendChatMessage = useCallback(
     (payload) =>
@@ -238,7 +242,7 @@ export const NotificationProvider = ({ children }) => {
       userStatusEventVersionRef.current = 0;
       hadConnectionRef.current = false;
       setUnreadCount(0);
-      setUnreadConversationCount(0);
+      updateUnreadConversationCount(0);
       setNotifications([]);
       setLatestNotification(null);
       setLatestMessage(null);
@@ -340,7 +344,7 @@ export const NotificationProvider = ({ children }) => {
 
       if (event.type === "unread-conversation-count") {
         unreadConversationCountRequestVersionRef.current += 1;
-        setUnreadConversationCount(
+        updateUnreadConversationCount(
           Number(event.data?.unreadConversationCount) || 0,
         );
         return;
@@ -529,6 +533,7 @@ export const NotificationProvider = ({ children }) => {
     refreshNotifications,
     refreshUnreadCount,
     refreshUnreadConversationCount,
+    updateUnreadConversationCount,
   ]);
 
   const clearLatestNotification = useCallback(() => {
@@ -553,7 +558,7 @@ export const NotificationProvider = ({ children }) => {
         refreshUnreadConversationCount,
         refreshNotifications,
         setUnreadCount,
-        setUnreadConversationCount,
+        setUnreadConversationCount: updateUnreadConversationCount,
         setNotifications,
         clearLatestNotification,
         sendChatMessage,

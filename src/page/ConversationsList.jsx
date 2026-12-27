@@ -83,6 +83,7 @@ const ConversationsList = () => {
   const processedSeenMessageIdsRef = useRef(new Set());
   const lastMessageEventVersionRef = useRef(0);
   const latestMessageByChatRef = useRef(new Map());
+  const recentlyReadChatIdsRef = useRef(new Set());
 
   const [chatToDelete, setChatToDelete] = useState(null);
   const [toastMessage, setToastMessage] = useState("");
@@ -102,18 +103,23 @@ const ConversationsList = () => {
 
       const formattedConversations = rawMatches.map((match) => {
         const matchUser = match.user || match.matchedUser || match || {};
+        const chatId = match.chatId || match._id || match.id;
+        const recentlyRead = recentlyReadChatIdsRef.current.has(
+          chatId?.toString(),
+        );
+        const unreadCount = recentlyRead ? 0 : Number(match.unreadCount) || 0;
 
         return {
           id: match._id || match.id,
-          chatId: match.chatId || match._id || match.id,
+          chatId,
           name: matchUser?.fullName || matchUser?.name || "User",
           lastMessage: match.lastMessage || "No messages yet",
           isLastMessageUser: Boolean(match.isLastMessageUser),
           timestamp:
             match.lastMessageAt || match.updatedAt || match.createdAt || "",
           lastMessageId: match.lastMessageId || null,
-          unreadCount: Number(match.unreadCount) || 0,
-          isRead: match.unreadCount > 0 ? false : true,
+          unreadCount,
+          isRead: unreadCount === 0,
           isOnline: matchUser?.status === "online",
           image:
             matchUser?.photo ||
@@ -271,6 +277,7 @@ const ConversationsList = () => {
           video: "Video",
         }[message.messageType] ||
         "New message";
+      recentlyReadChatIdsRef.current.delete(chatId);
 
       void Promise.resolve().then(() => {
         if (!mountedRef.current) return;
@@ -371,21 +378,15 @@ const ConversationsList = () => {
     }
   }, [toastMessage]);
 
-  // Handle selecting chat and marking as read
-  const handleSelectChat = (chat) => {
-    void axios
-      .patch(`/messages/chat/${chat.chatId}/read`)
-      .then((response) => {
-        const count = Number(response.data?.unreadConversationCount);
-        if (Number.isFinite(count)) setUnreadConversationCount(count);
-        else void refreshUnreadConversationCount();
-      })
-      .catch((error) => {
-        console.error("Failed to mark conversation as read:", error);
-      });
+  const markConversationAsRead = (chat) => {
+    const chatId = chat.chatId?.toString();
+    if (!chatId || Number(chat.unreadCount) <= 0) return;
+
+    recentlyReadChatIdsRef.current.add(chatId);
     setConversations((prev) =>
       prev.map((item) =>
-        item.id === chat.id
+        item.chatId?.toString() === chatId ||
+        item.id?.toString() === chatId
           ? {
               ...item,
               isRead: true,
@@ -394,7 +395,26 @@ const ConversationsList = () => {
           : item
       )
     );
+    setUnreadConversationCount((count) => Math.max(0, Number(count || 0) - 1));
 
+    void axios
+      .patch(`/messages/chat/${chatId}/read`)
+      .then((response) => {
+        const count = Number(response.data?.unreadConversationCount);
+        if (Number.isFinite(count)) setUnreadConversationCount(count);
+        else void refreshUnreadConversationCount();
+      })
+      .catch((error) => {
+        console.error("Failed to mark conversation as read:", error);
+        recentlyReadChatIdsRef.current.delete(chatId);
+        void fetchMatches();
+        void refreshUnreadConversationCount();
+      });
+  };
+
+  // Handle selecting chat and marking it as read before navigating.
+  const handleSelectChat = (chat) => {
+    markConversationAsRead(chat);
     const updatedChat = {
       ...chat,
       isRead: true,
@@ -410,25 +430,9 @@ const ConversationsList = () => {
     });
   };
 
-  // Toggle Read / Unread State
-  const handleToggleRead = (e, id) => {
+  const handleMarkRead = (e, chat) => {
     e.stopPropagation();
-
-    setConversations((prev) =>
-      prev.map((chat) => {
-        if (chat.id !== id) {
-          return chat;
-        }
-
-        const nextIsRead = !chat.isRead;
-
-        return {
-          ...chat,
-          isRead: nextIsRead,
-          unreadCount: nextIsRead ? 0 : Math.max(1, chat.unreadCount || 0),
-        };
-      })
-    );
+    markConversationAsRead(chat);
   };
 
   // Trigger modal confirmation dialog
@@ -597,22 +601,22 @@ const ConversationsList = () => {
 
                   {/* Action Buttons */}
                   <div className="d-flex align-items-center gap-1 flex-shrink-0">
-                    {/* Mark as Read / Unread Button */}
-                    <button
-                      type="button"
-                      onClick={(e) => handleToggleRead(e, chat.id)}
-                      className="btn btn-sm p-1 rounded-circle border-0 d-flex align-items-center justify-content-center text-secondary flex-shrink-0"
-                      style={{
-                        width: "30px",
-                        height: "30px",
-                        backgroundColor: "#f8f9fa",
-                      }}
-                      title={chat.isRead ? "Mark as Unread" : "Mark as Read"}
-                    >
-                      <i
-                        className={`bi ${chat.isRead ? "bi-envelope" : "bi-envelope-open"} fs-6`}
-                      ></i>
-                    </button>
+                    {chat.unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleMarkRead(e, chat)}
+                        className="btn btn-sm p-1 rounded-circle border-0 d-flex align-items-center justify-content-center text-secondary flex-shrink-0"
+                        style={{
+                          width: "30px",
+                          height: "30px",
+                          backgroundColor: "#f8f9fa",
+                        }}
+                        title="Mark as Read"
+                        aria-label={`Mark ${chat.name}'s conversation as read`}
+                      >
+                        <i className="bi bi-envelope-open fs-6"></i>
+                      </button>
+                    )}
 
                     {/* Delete Chat Button */}
                     <button
