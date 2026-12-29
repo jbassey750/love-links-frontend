@@ -2,8 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import axios from "../api/axios";
 import { io } from "socket.io-client";
 import { NotificationContext } from "./NotificationContext";
+import FcmPermissionDialog from "../components/FcmPermissionDialog";
 import {
+  getFcmPermissionStatus,
   registerFcmDevice,
+  requestFcmPermission,
   unregisterFcmDevice,
 } from "../services/firebaseMessaging";
 
@@ -56,9 +59,14 @@ export const NotificationProvider = ({ children }) => {
   const [connectionStatus, setConnectionStatus] = useState("disconnected");
   const [realtimeReconnectVersion, setRealtimeReconnectVersion] = useState(0);
   const [token, setToken] = useState(() => localStorage.getItem("token"));
+  const [fcmPrompt, setFcmPrompt] = useState(null);
+  const [fcmRegistrationError, setFcmRegistrationError] = useState("");
+  const [isRegisteringFcm, setIsRegisteringFcm] = useState(false);
 
   const socketRef = useRef(null);
   const previousAuthTokenRef = useRef(token);
+  const dismissedFcmPromptUserRef = useRef(null);
+  const fcmSyncPromiseRef = useRef(Promise.resolve());
   const lastEventIdRef = useRef(null);
   const notificationIdsRef = useRef(new Set());
   const messageIdsRef = useRef(new Set());
@@ -85,21 +93,119 @@ export const NotificationProvider = ({ children }) => {
     const currentUserId = getTokenUserId(token)?.toString() || null;
     previousAuthTokenRef.current = token;
 
-    const unregisterPreviousUser =
-      previousToken && previousUserId && previousUserId !== currentUserId
-        ? unregisterFcmDevice(previousToken).catch((error) => {
-            console.error("Failed to unregister previous push device:", error);
-          })
-        : Promise.resolve();
+    const syncPushDevice = async () => {
+      if (
+        previousToken &&
+        previousUserId &&
+        previousUserId !== currentUserId &&
+        localStorage.getItem("fcm-device-token")
+      ) {
+        try {
+          await unregisterFcmDevice(previousToken);
+        } catch (error) {
+          console.error("Failed to unregister previous push device:", error);
+        }
+      }
 
-    if (!token || !currentUserId) return;
+      if (!token || !currentUserId) {
+        setFcmPrompt(null);
+        setFcmRegistrationError("");
+        return;
+      }
 
-    void unregisterPreviousUser
-      .then(() => registerFcmDevice())
+      const permission = await getFcmPermissionStatus();
+      if (permission === "unsupported" || permission === "not-configured") {
+        if (permission === "not-configured") {
+          console.warn("Push notifications are unavailable: Firebase web configuration is incomplete.");
+        }
+        setFcmPrompt(null);
+        return;
+      }
+
+      if (permission === "granted") {
+        try {
+          const registeredToken = await registerFcmDevice({
+            userId: currentUserId,
+          });
+          if (registeredToken) {
+            setFcmRegistrationError("");
+            setFcmPrompt(null);
+          } else {
+            setFcmPrompt("granted");
+          }
+        } catch (error) {
+          console.error("Failed to register push notification device:", error);
+          setFcmRegistrationError(
+            "Device registration failed. Check your connection and try again.",
+          );
+          setFcmPrompt("granted");
+        }
+        return;
+      }
+
+      if (dismissedFcmPromptUserRef.current !== currentUserId) {
+        setFcmPrompt(permission);
+        setFcmRegistrationError("");
+      }
+    };
+
+    fcmSyncPromiseRef.current = fcmSyncPromiseRef.current
       .catch((error) => {
-        console.error("Failed to register push notification device:", error);
+        console.error("Previous push-device synchronization failed:", error);
+      })
+      .then(syncPushDevice)
+      .catch((error) => {
+        console.error("Failed to initialize push notifications:", error);
+        setFcmRegistrationError(
+          "Push notification setup failed. Please try again.",
+        );
+        if (currentUserId) setFcmPrompt("granted");
       });
   }, [token]);
+
+  const enableFcmNotifications = async () => {
+    const userId = getTokenUserId(token)?.toString();
+    if (!userId) return;
+
+    setIsRegisteringFcm(true);
+    setFcmRegistrationError("");
+    try {
+      const permission = await requestFcmPermission();
+      if (permission !== "granted") {
+        setFcmPrompt(permission);
+        return;
+      }
+
+      const registeredToken = await registerFcmDevice({
+        permission,
+        userId,
+      });
+      if (registeredToken) {
+        dismissedFcmPromptUserRef.current = null;
+        setFcmPrompt(null);
+        return;
+      }
+
+      const currentPermission = await getFcmPermissionStatus();
+      setFcmPrompt(currentPermission);
+    } catch (error) {
+      console.error("Failed to enable push notifications:", error);
+      setFcmRegistrationError(
+        error.response?.data?.message ||
+          "Could not register this device. Please try again.",
+      );
+      setFcmPrompt(
+        (await getFcmPermissionStatus()) === "denied" ? "denied" : "granted",
+      );
+    } finally {
+      setIsRegisteringFcm(false);
+    }
+  };
+
+  const dismissFcmPrompt = () => {
+    dismissedFcmPromptUserRef.current = getTokenUserId(token)?.toString() || null;
+    setFcmPrompt(null);
+  };
 
   useEffect(() => {
     const handleStorage = (event) => {
@@ -566,6 +672,15 @@ export const NotificationProvider = ({ children }) => {
       }}
     >
       {children}
+      {fcmPrompt && (
+        <FcmPermissionDialog
+          permission={fcmPrompt}
+          isRegistering={isRegisteringFcm}
+          error={fcmRegistrationError}
+          onEnable={enableFcmNotifications}
+          onDismiss={dismissFcmPrompt}
+        />
+      )}
     </NotificationContext.Provider>
   );
 };

@@ -20,6 +20,9 @@ If you are developing a production application, we recommend using TypeScript wi
 Set `VITE_API_URL` to the backend API base URL, including `/api`. The frontend
 uses SSE for non-chat notifications and Socket.IO for chat. Web push registration
 requires the Firebase web configuration variables used by the app and
-`VITE_FIREBASE_VAPID_KEY`; the browser must support service workers and the user
-must grant notification permission. The device token is then registered with
-the authenticated backend profile route.
+`VITE_FIREBASE_VAPID_KEY`. After sign-in, the app explains why chat push
+notifications are useful and requests browser permission only after the user
+chooses Enable. Once permission is granted, the device token is registered via
+the authenticated `POST /api/profile/me/fcm-token` route. Foreground messages
+are displayed as system notifications; background messages are displayed by
+the Firebase messaging service worker.
